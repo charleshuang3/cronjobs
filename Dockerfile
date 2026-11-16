@@ -1,5 +1,5 @@
 # Build stage
-FROM golang:1.27.1-alpine AS builder
+FROM golang:1.27.4-alpine AS builder
 
 WORKDIR /app
 
@@ -14,7 +14,7 @@ COPY . .
 RUN go build -o cronjobs ./cmd/cronjobs
 
 # Runtime stage
-FROM alpine:3.21
+FROM alpine:3.24
 
 # Install rclone and rsync
 RUN apk add --no-cache \
