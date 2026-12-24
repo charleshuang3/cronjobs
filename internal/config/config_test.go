@@ -7,6 +7,9 @@ import (
 )
 
 func TestLoadConfig(t *testing.T) {
+	t.Setenv("TELEGRAM_BOT_TOKEN", "")
+	t.Setenv("TELEGRAM_BOT_TOKEN_FILE", "")
+
 	// Create a temporary directory for test files
 	tmpDir := t.TempDir()
 
@@ -312,4 +315,104 @@ jobs: []`,
 			}
 		})
 	}
+}
+
+func TestLoadConfig_TelegramBotTokenEnvAndFile(t *testing.T) {
+	tmpDir := t.TempDir()
+
+	baseYAML := `bot: telegram
+bot.telegram:
+  chat_id: 123456
+
+jobs:
+  - name: "backup"
+    cron: "0 0 5 * * *"
+    program: "ls"
+`
+	yamlWithToken := `bot: telegram
+bot.telegram:
+  bot_token: "yaml_token"
+  chat_id: 123456
+
+jobs:
+  - name: "backup"
+    cron: "0 0 5 * * *"
+    program: "ls"
+`
+
+	t.Run("loads token from TELEGRAM_BOT_TOKEN_FILE with whitespace trimmed", func(t *testing.T) {
+		t.Setenv("TELEGRAM_BOT_TOKEN", "")
+		tokenFile := filepath.Join(tmpDir, "token.txt")
+		if err := os.WriteFile(tokenFile, []byte("file_token\n"), 0600); err != nil {
+			t.Fatalf("failed to write token file: %v", err)
+		}
+		t.Setenv("TELEGRAM_BOT_TOKEN_FILE", tokenFile)
+
+		configPath := filepath.Join(tmpDir, "config-file.yaml")
+		if err := os.WriteFile(configPath, []byte(baseYAML), 0644); err != nil {
+			t.Fatalf("failed to write config: %v", err)
+		}
+
+		cfg, err := Load(configPath)
+		if err != nil {
+			t.Fatalf("Load() unexpected error: %v", err)
+		}
+		if cfg.TelegramConfig.BotToken != "file_token" {
+			t.Errorf("expected bot token file_token, got %q", cfg.TelegramConfig.BotToken)
+		}
+	})
+
+	t.Run("TELEGRAM_BOT_TOKEN overrides both file and YAML", func(t *testing.T) {
+		tokenFile := filepath.Join(tmpDir, "token-override.txt")
+		if err := os.WriteFile(tokenFile, []byte("file_token\n"), 0600); err != nil {
+			t.Fatalf("failed to write token file: %v", err)
+		}
+		t.Setenv("TELEGRAM_BOT_TOKEN_FILE", tokenFile)
+		t.Setenv("TELEGRAM_BOT_TOKEN", "env_token")
+
+		configPath := filepath.Join(tmpDir, "config-override.yaml")
+		if err := os.WriteFile(configPath, []byte(yamlWithToken), 0644); err != nil {
+			t.Fatalf("failed to write config: %v", err)
+		}
+
+		cfg, err := Load(configPath)
+		if err != nil {
+			t.Fatalf("Load() unexpected error: %v", err)
+		}
+		if cfg.TelegramConfig.BotToken != "env_token" {
+			t.Errorf("expected bot token env_token, got %q", cfg.TelegramConfig.BotToken)
+		}
+	})
+
+	t.Run("returns error when TELEGRAM_BOT_TOKEN_FILE is missing", func(t *testing.T) {
+		t.Setenv("TELEGRAM_BOT_TOKEN", "")
+		t.Setenv("TELEGRAM_BOT_TOKEN_FILE", filepath.Join(tmpDir, "does-not-exist"))
+
+		configPath := filepath.Join(tmpDir, "config-missing.yaml")
+		if err := os.WriteFile(configPath, []byte(baseYAML), 0644); err != nil {
+			t.Fatalf("failed to write config: %v", err)
+		}
+
+		if _, err := Load(configPath); err == nil {
+			t.Fatal("expected error for missing token file, got nil")
+		}
+	})
+
+	t.Run("returns error when TELEGRAM_BOT_TOKEN_FILE is empty", func(t *testing.T) {
+		t.Setenv("TELEGRAM_BOT_TOKEN", "")
+		emptyFile := filepath.Join(tmpDir, "empty-token.txt")
+		if err := os.WriteFile(emptyFile, []byte("  \n"), 0600); err != nil {
+			t.Fatalf("failed to write empty token file: %v", err)
+		}
+		t.Setenv("TELEGRAM_BOT_TOKEN_FILE", emptyFile)
+
+		configPath := filepath.Join(tmpDir, "config-empty.yaml")
+		if err := os.WriteFile(configPath, []byte(baseYAML), 0644); err != nil {
+			t.Fatalf("failed to write config: %v", err)
+		}
+
+		if _, err := Load(configPath); err == nil {
+			t.Fatal("expected error for empty token file, got nil")
+		}
+	})
 }

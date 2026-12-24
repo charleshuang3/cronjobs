@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"strings"
 
 	"github.com/goccy/go-yaml"
 
@@ -45,11 +46,47 @@ func Load(path string) (*Config, error) {
 		return nil, fmt.Errorf("failed to parse config file: %w", err)
 	}
 
+	if err := config.applyEnvOverrides(); err != nil {
+		return nil, fmt.Errorf("invalid environment override: %w", err)
+	}
+
 	if err := config.Validate(); err != nil {
 		return nil, fmt.Errorf("invalid configuration: %w", err)
 	}
 
 	return &config, nil
+}
+
+func resolveEnvOrFile(envVar, fileEnvVar string) (string, error) {
+	if v := strings.TrimSpace(os.Getenv(envVar)); v != "" {
+		return v, nil
+	}
+	if p := strings.TrimSpace(os.Getenv(fileEnvVar)); p != "" {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return "", fmt.Errorf("failed to read %s (%s): %w", fileEnvVar, p, err)
+		}
+		trimmed := strings.TrimSpace(string(b))
+		if trimmed == "" {
+			return "", fmt.Errorf("%s (%s) is empty", fileEnvVar, p)
+		}
+		return trimmed, nil
+	}
+	return "", nil
+}
+
+func (c *Config) applyEnvOverrides() error {
+	token, err := resolveEnvOrFile("TELEGRAM_BOT_TOKEN", "TELEGRAM_BOT_TOKEN_FILE")
+	if err != nil {
+		return err
+	}
+	if token != "" {
+		if c.TelegramConfig == nil {
+			c.TelegramConfig = &bot.TelegramConfig{}
+		}
+		c.TelegramConfig.BotToken = token
+	}
+	return nil
 }
 
 // Validate checks if the configuration is valid
