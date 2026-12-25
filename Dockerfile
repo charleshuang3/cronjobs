@@ -16,10 +16,11 @@ RUN go build -o cronjobs ./cmd/cronjobs
 # Runtime stage
 FROM alpine:3.24
 
-# Install rclone and rsync
+# Install rclone, rsync, and openssh-client
 RUN apk add --no-cache \
     rclone \
     rsync \
+    openssh-client \
     ca-certificates \
     tzdata \
     bash
